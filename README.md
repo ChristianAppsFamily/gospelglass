@@ -13,7 +13,7 @@ npm ci
 npm run web
 ```
 
-Use `npm start` for the Expo development server. With the corresponding native toolchain installed, `npm run android` launches a local Android build and `npm run ios` launches a local iOS build on macOS.
+Use `npm start` for the Expo development server. With the corresponding native toolchain installed, `npm run android` launches a local Android build and `npm run ios` launches a local iOS build on macOS. Those commands are for simulator/emulator only — they are not the download-to-phone path.
 
 ### iOS in Xcode
 
@@ -46,7 +46,7 @@ npm run ios:phone
 
 iPhone, iPad, and Android show an anchored banner under the play stage and an interstitial only when **Play again** is pressed after game over. Web and Apple TV ship without the Google Mobile Ads SDK (AdMob does not support tvOS).
 
-Debug builds use Google’s test app and unit IDs. For store builds, set production AdMob **App** IDs (the `ca-app-pub-…~…` values from AdMob → App settings):
+Debug builds use Google’s test app and unit IDs. For store builds, set production AdMob **App** IDs (the `ca-app-pub-…~…` values from AdMob → App settings) as EAS secrets or env on the **production** profile so Release store builds do not ship Google’s test App IDs. Preview can keep test IDs for device QA:
 
 ```sh
 export ADMOB_IOS_APP_ID='ca-app-pub-xxxxxxxx~yyyyyyyy'
@@ -56,6 +56,36 @@ npx expo prebuild --clean
 
 Confirm the AdMob Android app package is `com.christianappempire.gospelglass` so it matches this project.
 
+## Phone installs (Release, no Metro)
+
+Phone testing uses **Release** builds with JavaScript embedded in the binary. Do not use the Expo development client or a running Metro packager on device.
+
+### Internal preview (download and install)
+
+```sh
+npx eas-cli login
+npm run eas:preview:android
+npm run eas:preview:ios
+```
+
+Open the Expo build page link, download the APK (Android) or install the internal iOS build on a registered device. The app opens Gospel Glass directly — no Expo launcher, no Metro.
+
+### Store / TestFlight (production Release)
+
+```sh
+npm run eas:production:ios
+npm run eas:submit:ios
+npm run eas:production:android
+```
+
+iOS production goes to TestFlight or the App Store after submit. Android production is a store AAB for Play.
+
+TV profiles (`preview_tv`, `production_tv`) set `EXPO_TV=1`. The `development` / `development_tv` profiles still build a Metro-dependent development client for local simulator work only — they are not the phone-install path.
+
+A later tvOS App Store build that shares the iOS bundle ID should use local credentials so its provisioning profile does not replace the iOS profile in Expo Services.
+
+The existing [Expo project](https://expo.dev/accounts/christappsfamily/projects/gospel-glass) is `christappsfamily/gospel-glass`. Sign in with access to that project for EAS builds. The iOS bundle ID and Android application ID are both `com.christianappempire.gospelglass`. App Store Connect Apple ID is `6845846412` (SKU `gospelglass2026`).
+
 ## Build
 
 ```sh
@@ -64,17 +94,5 @@ npm test
 ```
 
 The web export is in `dist/`. Serve the contents at the site root with a static HTTP server.
-
-The EAS `preview` profile builds an Android APK for internal testing; `development` builds an iOS simulator and Android debug client:
-
-```sh
-npx eas-cli login
-npx eas-cli build --platform android --profile preview
-npx eas-cli build --platform ios --profile development
-```
-
-TV profiles (`development_tv`, `preview_tv`, `production_tv`) set `EXPO_TV=1`. A later tvOS App Store build that shares the iOS bundle ID should use local credentials so its provisioning profile does not replace the iOS profile in Expo Services.
-
-The existing [Expo project](https://expo.dev/accounts/christappsfamily/projects/gospel-glass) is `christappsfamily/gospel-glass`. Sign in with access to that project for EAS builds. The iOS bundle ID and Android application ID are both `com.christianappempire.gospelglass`. App Store Connect Apple ID is `6845846412` (SKU `gospelglass2026`).
 
 The Cormorant Garamond font is distributed under the SIL Open Font License. See `public/licenses/cormorant-garamond.txt`.
