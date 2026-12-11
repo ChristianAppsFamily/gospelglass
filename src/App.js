@@ -16,8 +16,13 @@ import { ScriptureLibrary, ScriptureLink, ScriptureQuote } from './Scripture';
 import { GAME_OVER_SCRIPTURE, TITLE_SCRIPTURE, scriptureForWindow } from './scripture.mjs';
 import Input from './Input';
 import { useChime } from './chime';
+import {
+  ADS_ENABLED, AdsBanner, AdsProvider, BANNER_RESERVE, useRestartInterstitial,
+} from './ads';
+import { subscribeTVRemote } from './tvRemote';
 
 const WEB = Platform.OS === 'web';
+const TV = Platform.isTV === true;
 const KEYS = { best: 'sgs.best', muted: 'sgs.muted', tutorial: 'sgs.learned' };
 const format = (n) => n.toLocaleString();
 const save = (key, value) => { void AsyncStorage.setItem(key, String(value)).catch(() => {}); };
@@ -64,10 +69,10 @@ function Control({ label, id, icon, onPress, selected }) {
   );
 }
 
-function Action({ label, icon, onPress, id, innerRef, disabled }) {
+function Action({ label, icon, onPress, id, innerRef, disabled, preferredFocus }) {
   return (
     <Pressable accessibilityRole="button" testID={id} onPress={onPress}
-      ref={innerRef} disabled={disabled}
+      ref={innerRef} disabled={disabled} hasTVPreferredFocus={preferredFocus}
       style={({ pressed, hovered }) => [styles.action, (pressed || hovered) && styles.actionHover]}>
       <Icon name={icon} color="#f5e9cf" size={18} />
       <Text style={styles.actionText}>{label}</Text>
@@ -102,18 +107,23 @@ function Game() {
   const { width, height } = useWindowDimensions();
   const insets = useSafeAreaInsets();
   const [fontsReady] = useFonts({ Cormorant: CormorantGaramond_600SemiBold, CormorantItalic: CormorantGaramond_600SemiBold_Italic });
-  const desktop = width >= 640;
-  const stageH = desktop ? Math.max(1, Math.min(950, height - 44)) : height;
+  const [bannerHeight, setBannerHeight] = useState(ADS_ENABLED ? BANNER_RESERVE : 0);
+  const [reader, setReader] = useState(() => WEB && globalThis.location?.hash === '#scripture' ? { passage: null } : null);
+  const bannerVisible = ADS_ENABLED && !TV && !WEB && !reader;
+  const reservedBanner = bannerVisible ? Math.max(bannerHeight, BANNER_RESERVE) : 0;
+  const desktop = width >= 640 || TV;
+  const availableH = Math.max(1, height - reservedBanner - (desktop && !TV ? 44 : 0));
+  const stageH = desktop ? Math.max(1, Math.min(950, availableH)) : availableH;
   const stageW = desktop ? Math.min(452, width - 48, stageH * .51) : width;
   const field = useMemo(() => getField(Math.max(1, stageW), Math.max(1, stageH)), [stageW, stageH]);
   const reducedMotion = useReducedMotion();
   const keyboard = useKeyboardHint();
   const chime = useChime();
+  const showRestartAd = useRestartInterstitial();
   const [frame, setFrame] = useState({ run: null, now: 0 });
   const [best, setBest] = useState(0);
   const [muted, setMuted] = useState(false);
   const [ready, setReady] = useState(false);
-  const [reader, setReader] = useState(() => WEB && globalThis.location?.hash === '#scripture' ? { passage: null } : null);
   const model = useRef(null);
   const drag = useRef(null);
   const settings = useRef({ muted: false, best: 0, learned: false });
@@ -176,6 +186,10 @@ function Game() {
     apply(newRun(now, !settings.current.learned), now);
   }, [apply, chime, ready]);
 
+  const restartAfterGameOver = useCallback(() => {
+    showRestartAd(start);
+  }, [showRestartAd, start]);
+
   const rotate = useCallback((degrees) => {
     const current = model.current;
     if (!current || current.pausedAt !== null) return;
@@ -183,6 +197,16 @@ function Game() {
     const next = turn(current, degrees, now);
     if (next !== current) apply(next, now);
   }, [apply]);
+
+  useEffect(() => {
+    if (!TV) return;
+    return subscribeTVRemote((event) => {
+      if (reader) return;
+      if (event.eventKeyAction === 0) return;
+      if (event.eventType === 'left') rotate(-90);
+      if (event.eventType === 'right') rotate(90);
+    });
+  }, [reader, rotate]);
 
   const pauseGame = useCallback((audible = false) => {
     const current = model.current;
@@ -297,7 +321,7 @@ function Game() {
   return (
     <View style={styles.screen}>
       <StatusBar barStyle="dark-content" backgroundColor="#efe1c7" />
-      {desktop && <View pointerEvents="none" style={StyleSheet.absoluteFill}><Surround /></View>}
+      {desktop && !TV && <View pointerEvents="none" style={StyleSheet.absoluteFill}><Surround /></View>}
       <View style={[styles.stage, { width: stageW, height: stageH }, desktop && styles.framed]} testID="play-area">
         <View pointerEvents="none" style={StyleSheet.absoluteFill}><Chapel /></View>
         <View pointerEvents="none" style={StyleSheet.absoluteFill}>
@@ -334,7 +358,7 @@ function Game() {
             <ScriptureQuote passage={TITLE_SCRIPTURE} fontsReady={fontsReady} testID="title-scripture" />
           </View>
           <View style={styles.titleActions}>
-            <Action label="Play" icon="play" onPress={start} id="play" disabled={!ready} />
+            <Action label="Play" icon="play" onPress={start} id="play" disabled={!ready} preferredFocus={TV} />
             <ScriptureLink onPress={() => openScripture()} testID="open-scripture" />
           </View>
         </View>}
@@ -367,11 +391,13 @@ function Game() {
             </View>}
             {over && <View style={styles.endVerse}><ScriptureQuote passage={GAME_OVER_SCRIPTURE} fontsReady={fontsReady} testID="game-over-scripture" /></View>}
             <Action label={over ? 'Play again' : 'Resume'} icon={over ? 'replay' : 'play'}
-              onPress={over ? start : resumeGame} id={over ? 'restart' : 'resume'} innerRef={action} />
+              onPress={over ? restartAfterGameOver : resumeGame} id={over ? 'restart' : 'resume'}
+              innerRef={action} preferredFocus={TV} />
             <ScriptureLink onPress={() => openScripture(over ? GAME_OVER_SCRIPTURE : windowScripture)} testID="sheet-scripture" />
           </View>
         </View>}
       </View>
+      {bannerVisible && <AdsBanner visible={bannerVisible} width={Math.min(stageW, width)} onHeight={setBannerHeight} />}
       {reader && <ScriptureLibrary passage={reader.passage} onClose={closeScripture} fontsReady={fontsReady}
         width={Math.min(stageW - 24, 428)} height={Math.min(stageH - Math.max(40, insets.top + insets.bottom + 24), 730)} />}
     </View>
@@ -379,7 +405,13 @@ function Game() {
 }
 
 export default function App() {
-  return <SafeAreaProvider><Game /></SafeAreaProvider>;
+  return (
+    <SafeAreaProvider>
+      <AdsProvider>
+        <Game />
+      </AdsProvider>
+    </SafeAreaProvider>
+  );
 }
 
 const styles = StyleSheet.create({
