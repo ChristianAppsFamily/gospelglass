@@ -93,6 +93,7 @@ export default {
     icon: './assets/icon.png',
     ios: {
       bundleIdentifier: 'com.christianappempire.gospelglass',
+      appleTeamId: 'Z96AAJY9NG',
       supportsTablet: true,
     },
     android: {
